@@ -1,6 +1,6 @@
 # Release Guard 設計
 
-設計日: 2026-10-31。状態: ローカルで実行できる初期実装あり。CLI、ブラウザ検証、JSON設定、HTML／JSONレポート、任意のCloudFront設定参照を実装。実AWS環境の作成・接続・デプロイは未実施。
+設計日: 2026-10-31。状態: ローカルで実行できる初期実装あり。CLI、ブラウザ検証、JSON設定、HTML／JSONレポート、任意のCloudFront設定参照、CloudFront Mapを実装。実AWS環境の作成・接続・デプロイは未実施。
 
 ### 実装状況
 
@@ -258,6 +258,26 @@ v0.1で提案するAPIは`GetDistributionConfig`と、参照される`GetCachePo
 
 URL書き換えと無効化パスの対応は、関数を汎用的に解釈しなければ確定できない。v0.1では関数の存在を示すまでとし、不一致を断定するルールを実装しない。将来は明示的な書き換えマップまたは検証済みアダプターで対応する。AWSはviewer-requestのLambda関数がURIを変更する場合に両方のURIの無効化を推奨しているが、これを全種類の関数へ無検証で一般化しない。[AWSの無効化仕様](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/invalidation-specifying-objects.html)
 
+### CloudFront Map
+
+`release-guard map --distribution-id <ID>`は、設定をViewer→DNS／証明書→WAF→ビヘイビア判定→オリジンの流れで見せる独立したレポートを作る。`run`の合否判定や終了コードには影響しない。危険サインを検出しても、出力できれば終了0とする。
+
+| モジュール | 責務 |
+|---|---|
+| `map-model` | API応答からホワイトリスト項目だけを画面用モデルへ変換する純粋関数 |
+| `map-route` | パスの正規化、ワイルドカード照合、優先順の判定 |
+| `map-risks` | 設定から分かる危険サインの判定 |
+| `map-diff` | 過去の`map.json`との比較と、変更点の文章化 |
+| `map-report` | HTML、Markdown、JSONの出力 |
+
+- API取得は`cloudfront`の共通処理を使い、`snapshot()`の戻り値は変えない。権限は`GetDistributionConfig`と`GetCachePolicy`のみ。
+- シミュレーターには`map-route`の関数を`toString()`でそのまま埋め込み、レポート内とサーバー側の判定を一致させる。このため対象の関数は、importや外側の定数を参照しない。
+- 照合前に、連続する`/`とドットセグメントをAWSの説明に沿って整理する。パーセントエンコードと、`/`に対するDefault Root Objectは、考えられる表記をすべて照合し、結果が割れたら断定しない。`run`の診断で使う`behaviorFor`は、従来どおりこれらのパスを診断対象から外す。
+- レポート内のスクリプトはCSPのSHA-256ハッシュで許可した1つだけとする。設定値はJSONとして渡し、`textContent`でのみ表示する。
+- リンクは固定のURLから作り、可変部分は形式を検証したディストリビューションIDに限る。
+- オリジンのカスタムヘッダーは件数のみ、Comment等の自由記述は保存しない。ドメイン名、バケット名、ARNは表示する。
+- 標準ログv2は別APIのため、ログなしと断定せず「確認」扱いにする。
+
 ## データとレポート
 
 主要データは`Run`、`JourneyResult`、`Observation`、`Finding`、`Coverage`。JSONに`schemaVersion`を付ける。初期版にDBテーブルは不要。
@@ -436,6 +456,8 @@ release-guard/
 | 観測事実と原因候補を分ける | 403やHTML応答から根本原因を断定できない場合がある | 2026-10-31 |
 | AWS設定参照は任意 | 小さく試せる一方、導入後はCloudFrontの説明を追加できる | 2026-10-31 |
 | 原因の自動修復を初期版に含めない | 配信構成に依存する修正を誤適用しない | 2026-10-31 |
+| CloudFront Mapを`run`から独立したコマンドにする | ビルド成果物やデプロイなしで設定だけを確認できる | 2026-12-24 |
+| 追加の読み取り権限を求めない | 既存の権限のまま使え、WAF・証明書・関数の詳細はコンソールで確認できる | 2026-12-24 |
 
 ## TODO
 
@@ -460,5 +482,6 @@ MVP設計ではReact／Vite、Linux／WSL、ステージングを仮定した。
 
 | Date | Changes |
 |---|---|
+| 2026-12-24 | CloudFront Map（流れ図、パス判定、危険サイン、前回差分）を追加。模擬応答で検証し、実AWSの確認は未実施 |
 | 2026-10-31 | CLIとローカルデモ、診断・レポート、CloudFront参照、公開スキーマ、CIを実装。実AWS確認と初期利用者による検証は未実施 |
 | 2026-10-31 | Release Guardの初期設計を作成。MVP、実行状態、設定、診断、秘密情報の扱い、実装順序、受け入れ条件を記録 |
