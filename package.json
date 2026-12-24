@@ -22,6 +22,7 @@
     "schema": "node scripts/schema.mjs",
     "schema:check": "node scripts/schema.mjs --check",
     "demo": "node --import ./scripts/local-browser-env.mjs examples/demo.ts",
+    "demo:map": "node examples/cloudfront-map.ts",
     "validate": "node src/cli.ts validate",
     "start": "node --import ./scripts/local-browser-env.mjs src/cli.ts run"
   },
